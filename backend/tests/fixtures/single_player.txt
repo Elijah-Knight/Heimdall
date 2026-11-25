@@ -1,0 +1,12 @@
+11/25/2026 11:18:11: Session "My server" with join code 123456 and IP 192.0.2.1:2456 is active with 0 player(s)
+11/25/2026 11:19:13: PlayFab listen socket child connected to remote player ABC123
+11/25/2026 11:19:13: Player joined server "My server" that has join code 123456, now 1 player(s)
+11/25/2026 11:19:13: PlayFab socket with remote ID playfab/ABC123 received local Platform ID Steam_123456789
+11/25/2026 11:19:14: Got handshake from client playfab/ABC123
+11/25/2026 11:19:20: Server: New peer connected,sending global keys
+11/25/2026 11:19:43: Got character ZDOID from Olaf : 1337785894:1
+11/25/2026 11:22:14: RPC_Disconnect
+11/25/2026 11:22:14: Destroying abandoned non persistent zdo 1337785894:160 owner 1337785894
+11/25/2026 11:22:14: Destroying abandoned non persistent zdo 1337785894:1 owner 1337785894
+ZPlayFabSocket::Dispose. State: CLOSED
+11/25/2026 11:22:14: Player connection lost server "My server" that has join code 123456, now 0 player(s)

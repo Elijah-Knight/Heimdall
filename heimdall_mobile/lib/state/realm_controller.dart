@@ -9,7 +9,7 @@ import '../data/settings.dart';
 class RealmController extends ChangeNotifier {
   AppSettings settings;
   final SettingsStore store;
-  final ApiClient Function(String) clientFactory;
+  final ApiClient Function(String, String) clientFactory;
   RealmSnapshot? snapshot;
   List<Session> sessions = [];
   List<Activity> activity = [];
@@ -21,13 +21,16 @@ class RealmController extends ChangeNotifier {
   Timer? _poll, _clock;
   bool _disposed = false, _pendingRefresh = false;
   int _generation = 0;
+  int _retryAfterSeconds = 0;
+  bool _requiresSettings = false;
   Future<void>? _inFlight;
 
   RealmController({
     required this.settings,
     required this.store,
-    ApiClient Function(String)? clientFactory,
-  }) : clientFactory = clientFactory ?? ((url) => ApiClient(url));
+    ApiClient Function(String, String)? clientFactory,
+  }) : clientFactory =
+           clientFactory ?? ((url, token) => ApiClient(url, token: token));
 
   bool get stale =>
       error != null ||
@@ -45,9 +48,13 @@ class RealmController extends ChangeNotifier {
 
   void _schedule() {
     _poll?.cancel();
-    if (!_disposed && foreground && destination == 0) {
+    if (!_disposed && foreground && destination == 0 && !_requiresSettings) {
       _poll = Timer(
-        Duration(seconds: settings.refreshSeconds),
+        Duration(
+          seconds: _retryAfterSeconds > settings.refreshSeconds
+              ? _retryAfterSeconds
+              : settings.refreshSeconds,
+        ),
         () => unawaited(refresh()),
       );
     }
@@ -92,7 +99,10 @@ class RealmController extends ChangeNotifier {
     final generation = _generation;
     notifyListeners();
     try {
-      final data = await clientFactory(settings.baseUrl).snapshot();
+      final data = await clientFactory(
+        settings.baseUrl,
+        settings.authToken,
+      ).snapshot();
       if (_disposed || generation != _generation) return;
       snapshot = data;
       sessions = data.sessions.items;
@@ -101,8 +111,12 @@ class RealmController extends ChangeNotifier {
       activityHasMore = data.activity.hasMore;
       lastRefresh = DateTime.now();
       error = null;
+      _requiresSettings = false;
+      _retryAfterSeconds = 0;
     } catch (e) {
       if (!_disposed && generation == _generation) {
+        _requiresSettings = e is ApiException && e.requiresSettings;
+        _retryAfterSeconds = e is ApiException ? e.retryAfterSeconds ?? 0 : 0;
         error = e is ApiException
             ? e.message
             : 'Could not load realm data. Please try again.';
@@ -111,7 +125,11 @@ class RealmController extends ChangeNotifier {
       busy = false;
       if (!_disposed) {
         notifyListeners();
-        if (_pendingRefresh && foreground && destination == 0) {
+        if (_pendingRefresh &&
+            foreground &&
+            destination == 0 &&
+            !_requiresSettings &&
+            _retryAfterSeconds == 0) {
           _pendingRefresh = false;
           scheduleMicrotask(() => unawaited(refresh()));
         } else {
@@ -127,7 +145,7 @@ class RealmController extends ChangeNotifier {
     final generation = _generation;
     notifyListeners();
     try {
-      final api = clientFactory(settings.baseUrl);
+      final api = clientFactory(settings.baseUrl, settings.authToken);
       final results = await Future.wait<Object?>([
         sessionsHaveMore
             ? api.sessions(offset: sessions.length)
@@ -153,9 +171,13 @@ class RealmController extends ChangeNotifier {
         ];
         activityHasMore = page.hasMore;
       }
-    } catch (_) {
+    } catch (e) {
       if (!_disposed && generation == _generation) {
-        error = 'Could not load more history. Your existing data is retained.';
+        error = e is ApiException
+            ? e.message
+            : 'Could not load more history. Your existing data is retained.';
+        _requiresSettings = e is ApiException && e.requiresSettings;
+        _retryAfterSeconds = e is ApiException ? e.retryAfterSeconds ?? 0 : 0;
       }
     } finally {
       busy = false;
@@ -169,8 +191,12 @@ class RealmController extends ChangeNotifier {
   Future<void> saveSettings(AppSettings value) async {
     await store.save(value);
     if (_disposed) return;
-    final changedServer = settings.baseUrl != value.baseUrl;
+    final changedServer =
+        settings.baseUrl != value.baseUrl ||
+        settings.authToken != value.authToken;
     settings = value;
+    _requiresSettings = false;
+    _retryAfterSeconds = 0;
     if (changedServer) {
       _generation++;
       snapshot = null;

@@ -13,10 +13,12 @@ from .config import Settings
 from .database import Database
 from .monitor import LogMonitor
 from .process import ProcessMonitor, availability
+from .security import SecurityMiddleware, public_activity_details, validate_token
 
 
 def create_app(settings: Settings | None = None, *, monitor_enabled=True, process_probe=None):
     settings = settings or Settings.from_env()
+    validate_token(settings.api_token)
     db = Database(settings.database_path)
     monitor = LogMonitor(db, settings)
     process_monitor = ProcessMonitor(db, settings, process_probe)
@@ -36,7 +38,10 @@ def create_app(settings: Settings | None = None, *, monitor_enabled=True, proces
             if process_task:
                 await process_task
 
-    app = FastAPI(title="Heimdall", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Heimdall", version="0.1.0", lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(SecurityMiddleware, token=settings.api_token,
+                       per_minute=settings.api_rate_limit_per_minute, burst=settings.api_rate_limit_burst)
     app.state.database = db
     app.state.monitor = monitor
     app.state.process_monitor = process_monitor
@@ -79,14 +84,12 @@ def create_app(settings: Settings | None = None, *, monitor_enabled=True, proces
         current_availability, _, process_status = availability(server, process, settings, monitor.status)
         instances = json.loads(process["instances"])
         where = "WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.player_id=p.id AND s.state!='ended')" if online_only else ""
-        rows = conn.execute(f"SELECT p.* FROM players p {where} ORDER BY p.id LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+        rows = conn.execute(f"SELECT p.id,p.first_seen,p.last_seen FROM players p {where} ORDER BY p.id LIMIT ? OFFSET ?", (limit, offset)).fetchall()
         result = []
         for row in rows:
             player = dict(row)
-            player["platform_identifiers"] = [dict(item) for item in conn.execute(
-                "SELECT value,first_seen,last_seen FROM player_identifiers WHERE player_id=? ORDER BY value", (row["id"],))]
             player["character_observations"] = [dict(item) for item in conn.execute(
-                "SELECT c.name,c.zdoid,c.identity_confidence,c.occurred_at,c.session_id FROM character_observations c "
+                "SELECT c.name,c.identity_confidence,c.occurred_at,c.session_id FROM character_observations c "
                 "JOIN sessions s ON c.session_id=s.id WHERE s.player_id=? ORDER BY c.id", (row["id"],))]
             session = conn.execute("SELECT id,state,identity_confidence,connected_at FROM sessions WHERE player_id=? AND state!='ended'", (row["id"],)).fetchone()
             player["session"] = dict(session) if session else None
@@ -116,17 +119,17 @@ def create_app(settings: Settings | None = None, *, monitor_enabled=True, proces
             rows = [dict(row) for row in conn.execute(
                 "SELECT id,kind,occurred_at,observed_at,timestamp_source,details FROM activity_events ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))]
         for row in rows:
-            row["details"] = json.loads(row["details"])
+            row["details"] = public_activity_details(json.loads(row["details"]))
         return {"data": rows, "pagination": {"limit": limit, "offset": offset}}
 
     @app.get("/api/v1/sessions")
     def sessions(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
         with db.connect() as conn:
             rows = [dict(row) for row in conn.execute(
-                "SELECT s.*,p.playfab_id,p.platform_id FROM sessions s LEFT JOIN players p ON s.player_id=p.id ORDER BY s.id DESC LIMIT ? OFFSET ?", (limit, offset))]
+                "SELECT id,player_id,connected_at,disconnected_at,duration_seconds,state,end_kind,end_reason,identity_confidence FROM sessions ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))]
             for row in rows:
                 row["character_observations"] = [dict(c) for c in conn.execute(
-                    "SELECT name,zdoid,identity_confidence,occurred_at,session_id FROM character_observations WHERE session_id=? ORDER BY id", (row["id"],))]
+                    "SELECT name,identity_confidence,occurred_at,session_id FROM character_observations WHERE session_id=? ORDER BY id", (row["id"],))]
         return {"data": rows, "pagination": {"limit": limit, "offset": offset}}
 
     return app

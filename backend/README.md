@@ -12,8 +12,10 @@ Run these PowerShell commands from `backend/`:
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env
-# Edit .env to point at the server log and set LOG_TIMEZONE=America/Chicago.
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+# Save the generated token as HEIMDALL_API_TOKEN in .env; enter it in Android Settings.
+# Configure the log path and LOG_TIMEZONE=America/Chicago in .env.
 .\.venv\Scripts\python.exe -m heimdall
 ```
 
@@ -23,8 +25,9 @@ command. For runtime dependencies alone, install `requirements.txt`.
 That file preserves the supplied environment's pinned dependency versions;
 `pyproject.toml` also declares the small set of direct runtime dependencies.
 
-The API defaults to **http://127.0.0.1:8765**. Interactive endpoint documentation
-is available at `/docs`. Run one worker: each process starts a log monitor.
+The API defaults to **http://127.0.0.1:8765**. All API endpoints, including health,
+require bearer authentication. Interactive docs and `/openapi.json` are disabled.
+Run one worker: each process starts a log monitor and its own rate limiter.
 No server log file needs to exist at startup; the monitor retries until it
 appears. SQLite tables and the database parent directory are created at startup.
 
@@ -43,6 +46,9 @@ rather than changes to source code.
 | `MAX_PLAYERS` | `10` | Configured capacity |
 | `API_HOST` | `127.0.0.1` | Localhost bind address |
 | `API_PORT` | `8765` | API port |
+| `HEIMDALL_API_TOKEN` | missing: startup refused | Required 64 lowercase hexadecimal characters from `secrets.token_hex(32)` |
+| `API_RATE_LIMIT_PER_MINUTE` | `240` | Global authenticated request refill per minute |
+| `API_RATE_LIMIT_BURST` | `30` | Maximum authenticated burst tokens |
 | `LOG_TIMEZONE` | `America/Chicago` | IANA timezone of timestamps written by the server |
 | `LOG_UTC_OFFSET` | unset | Legacy fixed offset, used only when LOG_TIMEZONE is absent |
 | `VALHEIM_PROCESS_NAME` | `valheim_server.exe` | Exact executable name to monitor |
@@ -53,6 +59,50 @@ rather than changes to source code.
 Actual `.env` files, virtual environments, SQLite files and sidecars, private
 logs, data directories, and Python caches are ignored by `backend/.gitignore`.
 The supplied fixture uses synthetic identifiers and a reserved example IP.
+
+## Authentication, privacy, and rate limits
+
+Generate the secret using the command above. Python's `secrets.token_hex(32)`
+uses 32 cryptographically random bytes (256 bits), represented as 64 lowercase
+hexadecimal characters. Do not use a password, repeated pattern, example, or
+test credential. Startup rejects missing/malformed tokens and common repeated
+patterns before initializing the database or monitor. A validator cannot prove
+the entropy/provenance of an arbitrary manually entered string; using this
+generator is part of the configuration requirement. See [Python secrets](https://docs.python.org/3/library/secrets.html).
+
+Send `Authorization: Bearer <your-token>` in the request header, never in a URL
+or query string. Missing, malformed, duplicated, and invalid credentials return
+`401` with `WWW-Authenticate: Bearer`. The expected and supplied values are
+hashed to fixed-size digests and compared with `secrets.compare_digest`.
+Configuration reprs omit the token, errors never echo it, and the recommended
+`python -m heimdall` launcher disables Uvicorn access logging and proxy-header
+trust. Do not enable request/header/HTTP wire debug logging in deployments.
+
+Two global token buckets use constant memory, independent of client IPs or
+spoofable `X-Forwarded-For` / `CF-Connecting-IP` headers. Authenticated traffic
+defaults to a burst of 30 with four requests/second refill (240/minute).
+Failed authentication has a separate burst of 10 and 30/minute refill, so failed
+attempts do not consume the valid client's bucket. Limits return JSON `429`
+with `Retry-After` seconds. They are in-process, reset on restart, and assume
+one backend worker. They are not a distributed or network-level DoS defense.
+The normal six-request snapshot every five seconds fits the default budget.
+
+All responses use `Cache-Control: no-store`. Players and sessions expose only
+internal numeric references needed for joins, names, timestamps, and confidence.
+PlayFab IDs, Steam/platform IDs, identifier lists, and ZDOIDs remain in SQLite
+for tracking but are excluded from API responses. Activity details use an
+allowlist so new parser identity fields remain private by default. Local raw
+logs and the database still contain identities and should remain private.
+
+Rotate the token by generating another value, changing `.env`, restarting the
+backend, and updating each Android device's saved token. The shared token has
+no automatic expiration or per-device revocation. Never commit `.env` or actual
+tokens. No production credential has been generated or installed by this work.
+
+For Cloudflare Quick Tunnel setup, see the [root launch instructions](../README.md).
+Keep the origin at `127.0.0.1`; HTTPS is provided at the tunnel edge. No CORS
+exceptions, trusted proxy lists, inbound firewall rules, or public bind are
+needed for the native Android client.
 
 ## API contract
 
@@ -66,10 +116,10 @@ sort by descending ID. HTTP errors use
 | --- | --- |
 | `/api/v1/health` | Backend/database availability and monitor state/error type |
 | `/api/v1/server/status` | Configured labels, evidence freshness, availability, reported count, observed open/uncertain session counts |
-| `/api/v1/players` | Known transport identities, all observed platform identifiers, linked character observations, current session |
+| `/api/v1/players` | Internal player references, linked character observations, current session; no external identifiers |
 | `/api/v1/players/online` | Players with an open or uncertain session, labeled `observed_online` or `possibly_online` |
 | `/api/v1/activity` | Parsed activity, character observations including unassigned names, ambiguity candidates, and stream boundaries |
-| `/api/v1/sessions` | Connection/end timestamps, duration, state, ending classification and reason, transport IDs |
+| `/api/v1/sessions` | Internal session/player references, connection/end timestamps, duration, state, ending classification and reason |
 
 `health` describes the backend, not the game server. A Windows Toolhelp process
 snapshot and process creation time distinguish process continuity from game
@@ -193,8 +243,9 @@ Log entries must have a terminating newline and be at most 1 MiB per line;
 an oversized/incomplete line pauses progress until the stream is corrected.
 Log access/SQLite failures are retried and surfaced through health. This
 foundation has no retention policy or general schema-upgrade migration runner yet.
-Use one backend instance per database/source. It contains no authentication or
-TLS; keep the default localhost binding and do not configure port forwarding.
+Use one backend instance per database/source. The origin uses HTTP on localhost;
+authenticated remote requests use HTTPS through Cloudflare. Keep the default
+localhost binding and do not configure router port forwarding.
 
 ## Tests
 
@@ -214,10 +265,10 @@ backend restarts, async lifecycle, configuration, and all six API endpoints.
    representative sanitized log samples against these conservative parser rules.
 2. Add explicit lifecycle/identity patterns only when real samples provide the
    required evidence; add matching synthetic regression fixtures.
-3. Run the mobile app using `../heimdall_mobile/README.md`. For physical devices,
-   use a private Tailscale HTTPS endpoint forwarding to the localhost backend.
-   Keep public ingress and router port forwarding disabled. No remote access
-   infrastructure is configured by this assignment.
+3. Run the mobile app using `../heimdall_mobile/README.md`. Follow `../README.md`
+   to start a Cloudflare Quick Tunnel manually and configure its current HTTPS
+   URL and the shared token in Android Settings. Quick Tunnel URLs are temporary.
+   No tunnel, service installation, or router change is performed automatically.
 
 ## Mobile contract fixtures
 

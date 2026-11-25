@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from conftest import append
+from conftest import append, auth_headers
 from heimdall.api import create_app
 from test_events import connect, count
 
@@ -10,7 +10,7 @@ from test_events import connect, count
 def test_api_empty_and_errors(rig):
     settings, db, monitor = rig
     app = create_app(settings, monitor_enabled=False)
-    with TestClient(app) as client:
+    with TestClient(app, headers=auth_headers(settings)) as client:
         assert client.get("/api/v1/health").json()["data"]["backend"] == "available"
         status = client.get("/api/v1/server/status").json()["data"]
         assert status["availability"] == "unknown"
@@ -28,7 +28,7 @@ def test_populated_api_pagination_and_uncertainty(rig):
     settings, db, monitor = rig
     append(settings, connect("A"), connect("B"), count(2), count(1, lost=True))
     monitor.poll_once()
-    with TestClient(create_app(settings, monitor_enabled=False)) as client:
+    with TestClient(create_app(settings, monitor_enabled=False), headers=auth_headers(settings)) as client:
         online = client.get("/api/v1/players/online").json()["data"]
         assert len(online) == 2
         assert all(p["session"]["state"] == "uncertain" for p in online)
@@ -43,7 +43,7 @@ def test_populated_api_pagination_and_uncertainty(rig):
 def test_server_status_uses_log_time_not_ingestion_time(rig):
     settings, db, monitor = rig
     app = create_app(settings, monitor_enabled=False)
-    with TestClient(app) as client:
+    with TestClient(app, headers=auth_headers(settings)) as client:
         with db.connect() as conn:
             conn.execute("UPDATE server_state SET availability='online',last_evidence_at=?", ((datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),))
         assert client.get("/api/v1/server/status").json()["data"]["availability"] == "unknown"
@@ -61,12 +61,12 @@ def test_real_lifespan_monitor_reads_synthetic_file(rig):
 
     settings, db, monitor = rig
     append(settings, connect("A"))
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), headers=auth_headers(settings)) as client:
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             response = client.get("/api/v1/players")
             if response.json()["data"]:
                 break
             time.sleep(0.01)
-        assert response.json()["data"][0]["playfab_id"] == "A"
+        assert response.json()["data"][0]["id"] == 1
         assert client.get("/api/v1/health").json()["data"]["monitor"] == "watching"

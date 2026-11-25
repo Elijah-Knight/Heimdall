@@ -1,0 +1,20 @@
+# Private configuration, credentials and local monitoring data.
+.env
+.env.*
+!.env.example
+.secrets/
+.cloudflared/
+credentials*.json
+*.pem
+*.key
+*.keystore
+*.jks
+*.pfx
+*.p12
+*.hprof
+*.dmp
+key.properties
+*.db
+*.db-*
+*.sqlite*
+*.log

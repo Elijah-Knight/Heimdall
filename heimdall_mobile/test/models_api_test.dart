@@ -12,6 +12,7 @@ void main() {
     final transport = FixtureTransport();
     final data = await ApiClient(
       'http://localhost:8765',
+      token: testToken,
       transport: transport,
     ).snapshot();
     expect(transport.calls, 6);
@@ -67,8 +68,8 @@ void main() {
   test('base URL validation accepts private addresses and rejects paths and credentials', () {
     expect(normalizeBaseUrl(' http://10.0.2.2:8765/ '), 'http://10.0.2.2:8765');
     expect(
-      normalizeBaseUrl('https://realm.example.ts.net'),
-      'https://realm.example.ts.net',
+      normalizeBaseUrl('https://realm.example.com'),
+      'https://realm.example.com',
     );
     for (final url in [
       'ftp://server',

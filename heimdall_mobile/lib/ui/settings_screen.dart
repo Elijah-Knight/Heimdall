@@ -15,13 +15,14 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController _url, _interval;
+  late final TextEditingController _url, _interval, _token;
   bool _busy = false;
   String? _message;
   @override
   void initState() {
     super.initState();
     _url = TextEditingController(text: widget.controller.settings.baseUrl);
+    _token = TextEditingController(text: widget.controller.settings.authToken);
     _interval = TextEditingController(
       text: '${widget.controller.settings.refreshSeconds}',
     );
@@ -31,6 +32,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _url.dispose();
     _interval.dispose();
+    _token.dispose();
     super.dispose();
   }
 
@@ -43,7 +45,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final url = normalizeBaseUrl(_url.text);
       if (test) {
-        final health = await widget.controller.clientFactory(url).health();
+        final health = await widget.controller
+            .clientFactory(url, _token.text.trim())
+            .health();
         if (health.backend != 'available' || health.database != 'available') {
           throw const ApiException('Backend is not ready.');
         }
@@ -54,7 +58,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
       } else {
         await widget.controller.saveSettings(
-          AppSettings(baseUrl: url, refreshSeconds: int.parse(_interval.text)),
+          AppSettings(
+            baseUrl: url,
+            refreshSeconds: int.parse(_interval.text),
+            authToken: _token.text.trim(),
+          ),
         );
         if (mounted) {
           setState(() => _message = 'Settings saved on this device.');
@@ -112,13 +120,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Use 10.0.2.2 for the Android emulator. A physical device will use your private Tailscale address.',
+                'Use the HTTPS URL printed by cloudflared. Quick Tunnel addresses change when the tunnel restarts. Emulator development: http://10.0.2.2:8765.',
                 style: TextStyle(
                   color: secondaryText,
                   fontSize: 12,
                   height: 1.6,
                 ),
               ),
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _token,
+                key: const Key('auth-token'),
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                keyboardType: TextInputType.visiblePassword,
+                decoration: const InputDecoration(
+                  labelText: 'Authentication token',
+                  helperText: 'Stored encrypted with Android Keystore',
+                ),
+                validator: (value) => validTokenFormat((value ?? '').trim())
+                    ? null
+                    : 'Enter the 64-character token from your backend.',
+              ),
+              if (widget.controller.settings.credentialsUnavailable)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'The saved token could not be decrypted. Re-enter it and save.',
+                    style: TextStyle(color: gold),
+                  ),
+                ),
               const SizedBox(height: 24),
               TextFormField(
                 controller: _interval,

@@ -12,7 +12,7 @@
       "reported_player_count": 1,
       "availability": "unknown",
       "last_evidence_at": "2026-11-25T17:19:43+00:00",
-      "last_observed_at": "2026-11-25T18:49:06.587420+00:00",
+      "last_observed_at": "2026-11-25T20:25:22.881480+00:00",
       "last_event_kind": "character",
       "evidence_fresh": false,
       "process": {
@@ -32,21 +32,11 @@
     "data": [
       {
         "id": 1,
-        "playfab_id": "ABC123",
-        "platform_id": "Steam_123456789",
         "first_seen": "2026-11-25T17:19:13+00:00",
         "last_seen": "2026-11-25T17:19:14+00:00",
-        "platform_identifiers": [
-          {
-            "value": "Steam_123456789",
-            "first_seen": "2026-11-25T17:19:13+00:00",
-            "last_seen": "2026-11-25T17:19:13+00:00"
-          }
-        ],
         "character_observations": [
           {
             "name": "Olaf",
-            "zdoid": "1337785894:1",
             "identity_confidence": "inferred",
             "occurred_at": "2026-11-25T17:19:43+00:00",
             "session_id": 1
@@ -70,21 +60,11 @@
     "data": [
       {
         "id": 1,
-        "playfab_id": "ABC123",
-        "platform_id": "Steam_123456789",
         "first_seen": "2026-11-25T17:19:13+00:00",
         "last_seen": "2026-11-25T17:19:14+00:00",
-        "platform_identifiers": [
-          {
-            "value": "Steam_123456789",
-            "first_seen": "2026-11-25T17:19:13+00:00",
-            "last_seen": "2026-11-25T17:19:13+00:00"
-          }
-        ],
         "character_observations": [
           {
             "name": "Olaf",
-            "zdoid": "1337785894:1",
             "identity_confidence": "inferred",
             "occurred_at": "2026-11-25T17:19:43+00:00",
             "session_id": 1
@@ -110,11 +90,10 @@
         "id": 6,
         "kind": "character",
         "occurred_at": "2026-11-25T17:19:43+00:00",
-        "observed_at": "2026-11-25T18:49:06.587420+00:00",
+        "observed_at": "2026-11-25T20:25:22.881480+00:00",
         "timestamp_source": "log",
         "details": {
           "name": "Olaf",
-          "zdoid": "1337785894:1",
           "identity_confidence": "inferred",
           "candidate_session_ids": [
             1
@@ -125,28 +104,23 @@
         "id": 5,
         "kind": "handshake",
         "occurred_at": "2026-11-25T17:19:14+00:00",
-        "observed_at": "2026-11-25T18:49:06.587420+00:00",
+        "observed_at": "2026-11-25T20:25:22.881480+00:00",
         "timestamp_source": "log",
-        "details": {
-          "playfab_id": "ABC123"
-        }
+        "details": {}
       },
       {
         "id": 4,
         "kind": "platform",
         "occurred_at": "2026-11-25T17:19:13+00:00",
-        "observed_at": "2026-11-25T18:49:06.586421+00:00",
+        "observed_at": "2026-11-25T20:25:22.880974+00:00",
         "timestamp_source": "log",
-        "details": {
-          "playfab_id": "ABC123",
-          "platform_id": "Steam_123456789"
-        }
+        "details": {}
       },
       {
         "id": 3,
         "kind": "join_count",
         "occurred_at": "2026-11-25T17:19:13+00:00",
-        "observed_at": "2026-11-25T18:49:06.586421+00:00",
+        "observed_at": "2026-11-25T20:25:22.880974+00:00",
         "timestamp_source": "log",
         "details": {
           "count": 1
@@ -156,17 +130,15 @@
         "id": 2,
         "kind": "connect",
         "occurred_at": "2026-11-25T17:19:13+00:00",
-        "observed_at": "2026-11-25T18:49:06.586421+00:00",
+        "observed_at": "2026-11-25T20:25:22.879974+00:00",
         "timestamp_source": "log",
-        "details": {
-          "playfab_id": "ABC123"
-        }
+        "details": {}
       },
       {
         "id": 1,
         "kind": "active",
         "occurred_at": "2026-11-25T17:18:11+00:00",
-        "observed_at": "2026-11-25T18:49:06.585421+00:00",
+        "observed_at": "2026-11-25T20:25:22.879974+00:00",
         "timestamp_source": "log",
         "details": {
           "count": 0
@@ -190,12 +162,9 @@
         "end_kind": null,
         "end_reason": null,
         "identity_confidence": "confirmed",
-        "playfab_id": "ABC123",
-        "platform_id": "Steam_123456789",
         "character_observations": [
           {
             "name": "Olaf",
-            "zdoid": "1337785894:1",
             "identity_confidence": "inferred",
             "occurred_at": "2026-11-25T17:19:43+00:00",
             "session_id": 1

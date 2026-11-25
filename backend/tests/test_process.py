@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import append, rows
+from conftest import append, rows, auth_headers
 from heimdall.api import create_app
 from heimdall.config import Settings
 from heimdall.parser import parse_line
@@ -119,7 +119,7 @@ def test_injected_probe_and_api_preserve_identity_uncertainty(rig):
     monitor.poll_once()
     probe = Mock(sample=Mock(return_value=ProcessSample('running', (ProcessInstance(10, START),))))
     app = create_app(settings, monitor_enabled=False, process_probe=probe)
-    with TestClient(app) as client:
+    with TestClient(app, headers=auth_headers(settings)) as client:
         app.state.process_monitor.poll_once()
         status = client.get('/api/v1/server/status').json()['data']
         assert status['availability'] == 'online'
@@ -133,7 +133,7 @@ def test_quiet_process_continuity_supports_observed_presence(rig):
     monitor.poll_once()
     probe = Mock(sample=Mock(return_value=ProcessSample('running', (ProcessInstance(10, START),))))
     app = create_app(settings, monitor_enabled=False, process_probe=probe)
-    with TestClient(app) as client:
+    with TestClient(app, headers=auth_headers(settings)) as client:
         app.state.process_monitor.poll_once()
         assert client.get('/api/v1/players/online').json()['data'][0]['presence'] == 'observed_online'
         with db.connect() as conn:

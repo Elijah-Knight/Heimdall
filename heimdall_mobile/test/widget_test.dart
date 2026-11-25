@@ -9,11 +9,28 @@ import 'package:heimdall_mobile/ui/app.dart';
 import 'support.dart';
 
 void main() {
+  Map<String, dynamic> saved = {};
+  setUp(() {
+    saved = {};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SettingsStore.channel, (call) async {
+          if (call.method == 'save') {
+            saved = Map<String, dynamic>.from(call.arguments as Map);
+            return true;
+          }
+          return saved;
+        });
+  });
+  tearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SettingsStore.channel, null),
+  );
   Future<void> showApp(WidgetTester tester, FixtureTransport transport) async {
     final c = RealmController(
-      settings: const AppSettings(),
+      settings: const AppSettings(authToken: testToken),
       store: SettingsStore(),
-      clientFactory: (url) => ApiClient(url, transport: transport),
+      clientFactory: (url, token) =>
+          ApiClient(url, token: token, transport: transport),
     );
     await tester.pumpWidget(HeimdallApp(controller: c));
     await tester.pump();
@@ -64,6 +81,7 @@ void main() {
     expect(find.byKey(const Key('api-url')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('api-url')), 'invalid');
     await tester.ensureVisible(find.text('Save settings'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save settings'));
     await tester.pump();
     expect(find.textContaining('Enter an http://'), findsOneWidget);
@@ -99,4 +117,47 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'token is obscured and Test Connection uses the unsaved credentials',
+    (tester) async {
+      final transport = FixtureTransport();
+      await showApp(tester, transport);
+      await tester.tap(find.text('Settings'));
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('auth-token')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final field = tester.widget<TextFormField>(
+        find.byKey(const Key('auth-token')),
+      );
+      final editable = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('auth-token')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(editable.obscureText, true);
+      expect(field.controller!.text, testToken);
+      final replacement = testToken.replaceFirst('a', 'b');
+      await tester.enterText(find.byKey(const Key('auth-token')), replacement);
+      await tester.ensureVisible(find.text('Test connection'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Test connection'));
+      await tester.pumpAndSettle();
+      expect(
+        transport.requestHeaders.last['Authorization'],
+        'Bearer $replacement',
+      );
+      expect(find.textContaining('Connected to Heimdall'), findsOneWidget);
+      await tester.ensureVisible(find.text('Save settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save settings'));
+      await tester.pumpAndSettle();
+      expect(saved['auth_token'], replacement);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

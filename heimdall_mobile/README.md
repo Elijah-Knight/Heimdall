@@ -22,15 +22,27 @@ flutter run
 
 The default API base URL is **http://10.0.2.2:8765**. Android emulators route
 this address to the development host's localhost interface. Settings offers
-an editable base URL, connection test, a refresh interval from 2 to 300 seconds
-(default 5), and app version. Save before returning to Realm.
+an editable base URL, obscured token entry, authenticated connection test,
+a refresh interval from 2 to 300 seconds (default 5), and app version. For
+remote access, enter cloudflared's current HTTPS URL and your backend token.
+Save before returning to Realm. Full installation and tunnel steps are in
+the [root README](../README.md).
 
-Local settings use Android's private `SharedPreferences` through a small
-`com.heimdall/settings` platform channel. Saving both values is atomic and
-runs off the platform UI thread. No preferences plugin or Windows Developer
-Mode is required. Settings persist across app restarts; clearing application
-data/uninstalling removes them. This assignment targets Android: the storage
-bridge is not implemented on the other template platforms.
+Connection settings use the existing `com.heimdall/settings` platform channel.
+The token is encrypted using AES-256-GCM with a random IV and authenticated
+context. Its nonexportable encryption key is created in Android Keystore
+(hardware protection depends on the device). Only versioned ciphertext and IV
+are saved to Android private preferences; URL and refresh interval are not
+secret and remain ordinary preferences. The key is never serialized into the
+app's files. See [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
+
+Saving URL, interval, and encrypted token is atomic. Encryption and disk work
+run on a serialized background executor. Decryption/key errors return an empty,
+unavailable credential; neither Dart nor Android falls back to plaintext.
+Backup and device-transfer exclusions prevent restoring ciphertext without its
+device key. No native storage plugin or Windows symlink support is required.
+Settings persist across app restarts; clearing data/uninstalling removes them.
+The bridge targets Android; other template platforms are not supported.
 
 ## Behavior
 
@@ -58,9 +70,14 @@ bridge is not implemented on the other template platforms.
 * UTC timestamps are parsed as instants and displayed in the device's local
   timezone. Missing timestamps stay unknown. Durations freeze at the last
   refresh while data is stale. History refresh is manual to keep reading stable.
-* Changing the server URL clears data from the previous server and discards
-  responses still in flight from it. A connection test confirms backend/database
-  availability, independently of game-server initialization.
+* Changing the server URL or token clears the previous snapshot and discards
+  obsolete responses in flight. Test Connection uses the currently entered URL
+  and token before saving, and confirms backend/database availability separately
+  from game-server initialization.
+* Every endpoint, including health, sends `Authorization: Bearer ...`. An absent
+  or malformed token fails locally. Authentication errors pause automatic polling
+  until correction/manual refresh; 429 responses delay polling using Retry-After.
+  Tokens are never placed in query strings or included in diagnostic messages.
 
 ## Android networking and private access
 
@@ -69,15 +86,21 @@ in the **debug** manifest's network-security configuration, for the exact hosts
 `10.0.2.2`, `127.0.0.1`, and `localhost`. There is no global cleartext allowance
 and no cleartext override for release builds.
 
-For a physical device/production remote access, use a **private Tailscale HTTPS
-endpoint** forwarding to the backend's localhost port, then save that HTTPS base
-URL in Settings. Use a trusted certificate. Tailscale routing alone does not
-make a `127.0.0.1` listener remotely reachable; a private proxy/Serve endpoint
-must forward to it. No Tailscale setup, backend rebinding, firewall/router change,
-or public ingress is performed here. If testing HTTP to a particular private
-Tailscale address before HTTPS is available, add only that exact host to the
-debug domain list and rebuild. Editing the URL alone cannot bypass Android's
-cleartext restriction. Never configure router port forwarding.
+For physical-device remote access, manually run `cloudflared tunnel --url
+http://127.0.0.1:8765` on the server host and configure its generated HTTPS base
+URL in the app. URLs may change each time the Quick Tunnel starts. Update the
+saved address after a restart; no hostname is hardcoded and no rebuild is needed.
+Quick Tunnels are temporary development endpoints with no uptime guarantee.
+See the [Cloudflare Quick Tunnel guide](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
+Dart validates the URL independently of Android's policy: HTTPS is required for
+remote hosts. Exact loopback/emulator HTTP addresses are accepted only in debug
+builds. Query strings, credentials embedded in URLs, fragments, invalid ports,
+and non-root paths are rejected. HttpClient keeps standard TLS verification;
+redirects are not followed so credentials cannot be forwarded to another host.
+Errors distinguish invalid credentials, rate limits, certificate problems, and
+unavailable/expired tunnel addresses. No tunnel, router forwarding, mobile VPN,
+backend rebinding, or certificate bypass is configured automatically.
 
 ## Test and build
 
@@ -95,9 +118,12 @@ connected Android device. The app version in `lib/data/settings.dart` matches
 Tests cover all six API response shapes, unknown availability, identity/session
 uncertainty, empty lists, successful loading, stale data retention, failures,
 timeouts, nonoverlapping refreshes, lifecycle polling, formatting, settings
-persistence, navigation, and narrow-screen/large-text layout. The native settings
-channel is mocked in Flutter tests; a device launch is still needed to exercise
-the installed app's Android storage and real network route end to end.
+persistence, navigation, and narrow-screen/large-text layout. Security tests cover
+authenticated headers, token validation, secure-channel errors, HTTPS policy,
+redirect rejection, auth errors, and Retry-After behavior. Native Keystore tests
+run on an emulator and verify encrypted persistence, random IVs, ciphertext
+tampering, and key loss. Public tunnel connectivity still requires your manual
+launch and authenticated Test Connection; no public tunnel is activated by tests.
 
 `test/fixtures/api.json` is exported from actual FastAPI responses using a
 temporary synthetic log/database. Regenerate from `backend/` with:
@@ -113,4 +139,5 @@ temporary synthetic log/database. Regenerate from `backend/` with:
 * `lib/ui/`: theme, crest/components, formatting, Realm/History/Settings, shell.
 * `android/app/src/main/`: application name, permission, settings bridge.
 * `android/app/src/debug/`: narrowly scoped emulator HTTP configuration.
+* `android/app/src/androidTest/`: actual Android Keystore persistence tests with isolated keys/preferences.
 * `test/`: contract fixtures, model/network, controller/settings, and widget tests.

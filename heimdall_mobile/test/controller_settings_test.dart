@@ -31,9 +31,10 @@ void main() {
 
   RealmController controller(FixtureTransport transport) {
     final c = RealmController(
-      settings: const AppSettings(),
+      settings: const AppSettings(authToken: testToken),
       store: SettingsStore(),
-      clientFactory: (url) => ApiClient(url, transport: transport),
+      clientFactory: (url, token) =>
+          ApiClient(url, token: token, transport: transport),
     );
     addTearDown(c.dispose);
     return c;
@@ -42,18 +43,101 @@ void main() {
   test('settings persist across repository instances', () async {
     expect((await SettingsStore().load()).refreshSeconds, 5);
     await SettingsStore().save(
-      const AppSettings(baseUrl: 'http://100.64.0.2:8765', refreshSeconds: 15),
+      const AppSettings(
+        baseUrl: 'https://realm.example.com',
+        refreshSeconds: 15,
+        authToken: testToken,
+      ),
     );
     final loaded = await SettingsStore().load();
-    expect(loaded.baseUrl, 'http://100.64.0.2:8765');
+    expect(loaded.baseUrl, 'https://realm.example.com');
     expect(loaded.refreshSeconds, 15);
+    expect(loaded.authToken, testToken);
   });
 
   test('persistent settings rejects out-of-range intervals', () async {
     await expectLater(
-      SettingsStore().save(const AppSettings(refreshSeconds: 0)),
+      SettingsStore().save(
+        const AppSettings(refreshSeconds: 0, authToken: testToken),
+      ),
       throwsA(isA<ApiException>()),
     );
+  });
+
+  test('secure storage failures do not fall back to plaintext', () async {
+    var calls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SettingsStore.channel, (call) async {
+          calls++;
+          throw PlatformException(
+            code: 'secure_storage_failed',
+            message: 'sensitive native diagnostic',
+          );
+        });
+    await expectLater(
+      SettingsStore().save(const AppSettings(authToken: testToken)),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.message,
+          'safe message',
+          contains('Secure credential storage'),
+        ),
+      ),
+    );
+    expect(calls, 1);
+  });
+
+  test(
+    'lost Keystore credential is represented as unavailable, never ciphertext',
+    () async {
+      saved = {
+        'api_base_url': 'https://realm.example.com',
+        'auth_token': '',
+        'credential_error': true,
+      };
+      final settings = await SettingsStore().load();
+      expect(settings.authToken, isEmpty);
+      expect(settings.credentialsUnavailable, true);
+      expect(settings.baseUrl, 'https://realm.example.com');
+    },
+  );
+
+  testWidgets(
+    'authentication errors pause automatic polling until settings change',
+    (tester) async {
+      final transport = FixtureTransport()
+        ..failure = const ApiException(
+          'Authentication failed.',
+          statusCode: 401,
+          requiresSettings: true,
+        );
+      final c = controller(transport);
+      c.start();
+      await tester.pump();
+      expect(c.error, contains('Authentication failed'));
+      final calls = transport.calls;
+      await tester.pump(const Duration(seconds: 30));
+      expect(transport.calls, calls);
+      c.setForeground(false);
+    },
+  );
+
+  testWidgets('rate limiting honors server retry delay', (tester) async {
+    final transport = FixtureTransport()
+      ..failure = const ApiException(
+        'Too many requests.',
+        statusCode: 429,
+        retryAfterSeconds: 45,
+      );
+    final c = controller(transport);
+    c.start();
+    await tester.pump();
+    final calls = transport.calls;
+    await tester.pump(const Duration(seconds: 30));
+    expect(transport.calls, calls);
+    await tester.pump(const Duration(seconds: 15));
+    expect(transport.calls, greaterThan(calls));
+    c.setForeground(false);
   });
 
   test('successful loading publishes a complete snapshot', () async {
@@ -139,7 +223,12 @@ void main() {
     final c = controller(transport);
     c.selectDestination(2);
     final request = c.refresh();
-    await c.saveSettings(const AppSettings(baseUrl: 'http://100.64.0.3:8765'));
+    await c.saveSettings(
+      const AppSettings(
+        baseUrl: 'https://new-realm.example.com',
+        authToken: testToken,
+      ),
+    );
     gate.complete();
     await request;
     expect(c.snapshot, isNull);

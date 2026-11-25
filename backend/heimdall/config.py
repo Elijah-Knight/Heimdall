@@ -1,7 +1,7 @@
 """Configuration is independent of the server installation and working directory."""
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -22,6 +22,9 @@ def log_timezone(offset: str) -> timezone:
 
 @dataclass(frozen=True)
 class Settings:
+    api_token: str | None = field(default=None, repr=False)
+    api_rate_limit_per_minute: int = 240
+    api_rate_limit_burst: int = 30
     log_path: Path = Path(r"C:\Heimdall\logs\valheim.log")
     database_path: Path = BASE_DIR / "data/heimdall.db"
     server_name: str = "My server"
@@ -44,6 +47,8 @@ class Settings:
             raise ValueError("Polling interval and status timeout must be positive")
         if not self.process_name.strip() or any(c in self.process_name for c in '/\\'):
             raise ValueError("VALHEIM_PROCESS_NAME must be an executable name")
+        if not 1 <= self.api_rate_limit_per_minute <= 10000 or not 1 <= self.api_rate_limit_burst <= 1000:
+            raise ValueError("API rate limits must be positive and bounded")
 
     @property
     def timezone(self):
@@ -58,6 +63,9 @@ class Settings:
             return value if value.is_absolute() else BASE_DIR / value
 
         return cls(
+            api_token=os.getenv("HEIMDALL_API_TOKEN"),
+            api_rate_limit_per_minute=int(os.getenv("API_RATE_LIMIT_PER_MINUTE", cls.api_rate_limit_per_minute)),
+            api_rate_limit_burst=int(os.getenv("API_RATE_LIMIT_BURST", cls.api_rate_limit_burst)),
             log_path=path("VALHEIM_LOG_PATH", cls.log_path),
             database_path=path("DATABASE_PATH", cls.database_path),
             server_name=os.getenv("SERVER_NAME", cls.server_name),
